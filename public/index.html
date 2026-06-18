@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kara Delik Akıl Oyunu</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background: #1a1a1a; 
+            color: #fff; 
+            text-align: center; 
+            margin: 0; 
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        h1 { font-size: 1.8rem; margin: 10px 0; }
+        
+        #lobby, #game-container { 
+            background: #2a2a2a; 
+            width: 100%;
+            max-width: 450px; 
+            margin: 0 auto; 
+            padding: 20px; 
+            border-radius: 12px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); 
+        }
+        .hidden { display: none !important; }
+        
+        input, button { 
+            padding: 12px 15px; 
+            font-size: 16px; 
+            border-radius: 8px; 
+            border: none; 
+            margin: 8px 0; 
+            width: 100%;
+        }
+        input { background: #3a3a3a; color: #fff; text-align: center; }
+        button { background: #28a745; color: white; cursor: pointer; font-weight: bold; }
+        button:hover { background: #218838; }
+        
+        .status { font-size: 1.2rem; margin: 10px 0; font-weight: bold; min-height: 2.4rem; }
+        #info { font-size: 0.95rem; margin-bottom: 15px; color: #aaa; min-height: 1.2rem; }
+        
+        #pyramid { 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            gap: 2.5vw; 
+            margin: 15px 0; 
+            padding: 10px 0;
+        }
+        @media (min-width: 450px) {
+            #pyramid { gap: 10px; }
+        }
+        
+        .row { display: flex; gap: 2.5vw; }
+        @media (min-width: 450px) {
+            .row { gap: 10px; }
+        }
+        
+        .circle { 
+            width: 11.5vw; 
+            height: 11.5vw; 
+            max-width: 48px; 
+            max-height: 48px; 
+            border-radius: 50%; 
+            border: 3px solid #ccc; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            font-weight: bold; 
+            font-size: 1.1rem; 
+            cursor: pointer; 
+            background: #444; 
+            transition: all 0.2s; 
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .circle:active { transform: scale(0.95); }
+        
+        .p1-color { color: #ff4757; border-color: #ff4757; background: #2f1f21; }
+        .p2-color { color: #2ed573; border-color: #2ed573; background: #1f2f24; }
+        
+        .black-hole { 
+            background: #000 !important; 
+            border-color: #5758bb !important; 
+            box-shadow: 0 0 15px #5758bb; 
+            animation: pulse 1.5s infinite; 
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.08); }
+            100% { transform: scale(1); }
+        }
+        
+        .score-board { 
+            display: flex; 
+            justify-content: space-around; 
+            margin-top: 15px; 
+            font-size: 1rem; 
+            border-top: 1px solid #444; 
+            padding-top: 15px; 
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🕳️ Kara Delik Oyunu</h1>
+
+    <div id="lobby">
+        <input type="text" id="nameInput" placeholder="Adını Yaz Kanki..." maxlength="12">
+        <button id="joinBtn">Oyuna Katıl</button>
+    </div>
+
+    <div id="game-container" class="hidden">
+        <div id="status" class="status">Rakip bekleniyor...</div>
+        <div id="info"></div>
+        
+        <div id="pyramid">
+            </div>
+
+        <div class="score-board">
+            <div id="p1-info" style="color: #ff4757;">Oyuncu 1: -</div>
+            <div id="p2-info" style="color: #2ed573;">Oyuncu 2: -</div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let myType = null;
+        let myTurn = false;
+        let p1Next = 1, p2Next = 1;
+
+        const lobby = document.getElementById('lobby');
+        const gameContainer = document.getElementById('game-container');
+        const statusDiv = document.getElementById('status');
+        const infoDiv = document.getElementById('info');
+        const pyramid = document.getElementById('pyramid');
+
+        const rowSizes = [1, 2, 3, 4, 5, 6];
+        let circleGlobalIndex = 0;
+
+        rowSizes.forEach((size) => {
+            const row = document.createElement('div');
+            row.className = 'row';
+            for(let i=0; i<size; i++) {
+                const circle = document.createElement('div');
+                circle.className = 'circle';
+                circle.dataset.index = circleGlobalIndex;
+                circle.addEventListener('click', () => makeMove(circle.dataset.index));
+                row.appendChild(circle);
+                circleGlobalIndex++;
+            }
+            pyramid.appendChild(row);
+        });
+
+        document.getElementById('joinBtn').addEventListener('click', () => {
+            const name = document.getElementById('nameInput').value.trim();
+            if(!name) return alert('Boş bırakma kanki, adını yaz!');
+            socket.emit('joinGame', name);
+            lobby.classList.add('hidden');
+            gameContainer.classList.remove('hidden');
+        });
+
+        socket.on('initPlayer', (data) => { myType = data.type; });
+
+        socket.on('gameStart', (data) => {
+            const p1 = data.players.find(p => p.type === 1);
+            const p2 = data.players.find(p => p.type === 2);
+            document.getElementById('p1-info').innerText = `${p1.name}`;
+            document.getElementById('p2-info').innerText = `${p2.name}`;
+            updateTurnStatus(data.turn);
+        });
+
+        socket.on('updateBoard', (data) => {
+            p1Next = data.p1NextNum;
+            p2Next = data.p2NextNum;
+            drawBoard(data.board);
+            updateTurnStatus(data.turn);
+        });
+
+        socket.on('gameOver', (data) => {
+            drawBoard(data.board);
+            const circles = document.querySelectorAll('.circle');
+            circles[data.blackHoleIndex].classList.add('black-hole');
+            circles[data.blackHoleIndex].innerText = "🕳️";
+
+            let msg = `Oyun Bitti!<br>Kara Delik Skorları:<br><span style="color:#ff4757">Kırmızı: ${data.p1Score}</span> | <span style="color:#2ed573">Yeşil: ${data.p2Score}</span><br><br>`;
+            if(data.winner === 0) msg += "Berabere! Müthiş taktik.";
+            else if(data.winner === myType) msg += "Kazandın kanki! 🎉 TERS KÖŞE!";
+            else msg += "Rakip daha az puan topladı. 😔";
+
+            statusDiv.innerHTML = msg;
+            infoDiv.innerText = "Yeniden oynamak için sayfayı yenile.";
+            myTurn = false;
+        });
+
+        socket.on('playerLeft', () => {
+            statusDiv.innerText = "Rakip kaçtı, hükmen galipsin!";
+            myTurn = false;
+        });
+
+        function makeMove(index) {
+            if(!myTurn) return;
+            socket.emit('makeMove', { circleIndex: index });
+        }
+
+        function drawBoard(board) {
+            const circles = document.querySelectorAll('.circle');
+            board.forEach((cell, idx) => {
+                if(cell) {
+                    circles[idx].innerText = cell.val;
+                    circles[idx].classList.add(cell.player === 1 ? 'p1-color' : 'p2-color');
+                }
+            });
+        }
+
+        function updateTurnStatus(serverTurn) {
+            myTurn = (serverTurn === myType);
+            let nextNum = myType === 1 ? p1Next : p2Next;
+            
+            if(myTurn) {
+                statusDiv.innerText = "Sıra Sende!";
+                infoDiv.style.color = myType === 1 ? "#ff4757" : "#2ed573";
+                infoDiv.innerText = nextNum <= 10 ? `Koyacağın Sayı: ${nextNum}` : "Sayıların bitti, rakibini bekle.";
+            } else {
+                statusDiv.innerText = "Rakip bekleniyor...";
+                infoDiv.style.color = "#aaa";
+                infoDiv.innerText = "Stratejini planla...";
+            }
+        }
+    </script>
+</body>
+</html>
